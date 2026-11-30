@@ -14,3 +14,7 @@ release.zip
 .git-token
 backend/public/
 .claude/
+
+# auto-deploy: the server clone keeps its frontend package-lock fingerprint here;
+# ignored so the deploy's `git clean -fd` keeps it and npm install is skipped.
+.frontend-lock-hash
