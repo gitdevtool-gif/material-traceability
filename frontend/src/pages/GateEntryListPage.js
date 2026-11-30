@@ -62,6 +62,7 @@ export default function GateEntryListPage() {
   return (
     <div>
       <div className="page-header"><h1>Gate Entries</h1></div>
+      <p className="text-muted" style={{ marginTop: -8 }}>Click an entry to see which stage it is at.</p>
 
       <div className="card">
         <form onSubmit={handleSearch} className="flex-between mb-4" style={{ gap: 12 }}>
@@ -99,8 +100,11 @@ export default function GateEntryListPage() {
             </thead>
             <tbody>
               {entries.map((e) => (
-                <tr key={e.EntryId}>
-                  <td><strong>{e.EntryNo}</strong></td>
+                <tr key={e.EntryId}
+                  onClick={() => navigate(`/traceability?entry=${encodeURIComponent(e.EntryNo)}`)}
+                  title="Click to see which stage this delivery is at"
+                  style={{ cursor: 'pointer' }}>
+                  <td><strong style={{ color: 'var(--primary)' }}>{e.EntryNo}</strong></td>
                   <td>{e.SupplierName}</td>
                   <td>{e.ConsignmentNo}</td>
                   <td>{e.VehicleRegNo}</td>
@@ -109,7 +113,7 @@ export default function GateEntryListPage() {
                   <td>{e.PurchaseOrderNo || <span className="text-muted">Non-PO</span>}</td>
                   <td><span className={`badge ${STATUS_BADGE[e.Status] || 'badge-gray'}`}>{e.Status}</span></td>
                   {isAdmin && (
-                    <td>
+                    <td onClick={(ev) => ev.stopPropagation()}>
                       <div style={{ display: 'flex', gap: 4 }}>
                         <button className="btn btn-outline" style={{ padding: '2px 8px', fontSize: 12 }}
                           onClick={() => navigate(`/entries/edit/${e.EntryNo}`)}>Edit</button>

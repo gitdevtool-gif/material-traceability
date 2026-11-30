@@ -83,6 +83,18 @@ router.get('/traceability/:entryNo', authenticate, async (req, res, next) => {
                 WHERE gr.EntryId = @entryId5`),
     ]);
 
+    // Directors' approval of the entry's Busy GRN (the stage after the GRN).
+    const grnApproval = (await pool.request()
+      .input('aEntryId', sql.Int, e.EntryId)
+      .input('aVch', sql.Int, e.BusyGRNVchCode || null)
+      .query(`SELECT TOP 1 a.GrnNo, a.Status, a.ApprovedAt, a.QueriedAt, a.QueryReason, a.FirstSeenAt, a.ResubmittedAt,
+                     ua.FullName AS ApprovedByName, uq.FullName AS QueriedByName
+              FROM dbo.GrnApprovals a
+              LEFT JOIN dbo.Users ua ON ua.UserId = a.ApprovedBy
+              LEFT JOIN dbo.Users uq ON uq.UserId = a.QueriedBy
+              WHERE a.Status <> 'Deleted' AND (a.EntryId = @aEntryId OR a.GrnVchCode = @aVch)
+              ORDER BY a.GrnDate DESC`)).recordset[0] || null;
+
     let qaTests = [];
     if (qa.recordset[0]) {
       const testsResult = await pool.request()
@@ -104,6 +116,7 @@ router.get('/traceability/:entryNo', authenticate, async (req, res, next) => {
       qaTests,
       grns: grns.recordset,
       rejection: rejection.recordset[0] || null,
+      grnApproval,
       statusHistory: history.recordset,
     });
   } catch (err) { next(err); }

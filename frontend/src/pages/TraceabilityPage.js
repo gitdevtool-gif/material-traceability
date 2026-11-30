@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
+import EntryStageTracker from '../components/EntryStageTracker';
 
 const STATUS_BADGE = {
   GateReceived: 'badge-blue',
@@ -22,30 +24,42 @@ const STATUS_BADGE = {
 };
 
 export default function TraceabilityPage() {
-  const [query, setQuery] = useState('');
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const entryParam = params.get('entry') || '';
+  const [query, setQuery] = useState(entryParam);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSearch = async (e) => {
-    e.preventDefault();
-    if (!query.trim()) return;
+  // ?entry=ENT-… (from a click on Gate Entries) traces straight away.
+  useEffect(() => {
+    if (!entryParam) return;
+    setQuery(entryParam);
+    let alive = true;
     setLoading(true);
     setError('');
     setData(null);
-    try {
-      const res = await api.get(`/reports/traceability/${encodeURIComponent(query.trim())}`);
-      setData(res.data);
-    } catch (err) {
-      setError(err.response?.data?.error || 'Not found');
-    } finally {
-      setLoading(false);
-    }
+    api.get(`/reports/traceability/${encodeURIComponent(entryParam)}`)
+      .then((res) => { if (alive) setData(res.data); })
+      .catch((err) => { if (alive) setError(err.response?.data?.error || 'Not found'); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [entryParam]);
+
+  const handleSearch = (e) => {
+    e.preventDefault();
+    const q = query.trim();
+    if (!q) return;
+    setParams({ entry: q });
   };
 
   return (
     <div>
-      <div className="page-header"><h1>Traceability</h1></div>
+      <div className="page-header flex-between">
+        <h1>Traceability</h1>
+        <button type="button" className="btn btn-outline" onClick={() => navigate('/entries')}>← Gate Entries</button>
+      </div>
 
       <div className="card">
         <form onSubmit={handleSearch} className="flex-between" style={{ gap: 12 }}>
@@ -66,6 +80,8 @@ export default function TraceabilityPage() {
 
       {data && (
         <>
+          <EntryStageTracker data={data} />
+
           {/* Entry Summary */}
           <div className="card">
             <h3>Gate Entry — {data.entry.EntryNo}</h3>
