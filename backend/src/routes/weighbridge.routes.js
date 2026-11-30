@@ -120,14 +120,26 @@ router.post('/', authenticate, authorize('Weighbridge', 'Admin'), async (req, re
       .input('id', sql.Int, entry.EntryId)
       .input('consignment', sql.VarChar(50), entry.ConsignmentNo || '')
       .input('days', sql.Int, TICKET_REUSE_DAYS)
-      .query(`SELECT TOP 1 de.EntryNo, wr.CreatedAt FROM dbo.WeighbridgeRecords wr JOIN dbo.DeliveryEntries de ON de.EntryId = wr.EntryId
+      .query(`SELECT TOP 1 de.EntryNo, de.VehicleRegNo, s.SupplierName, wr.CreatedAt,
+                     (SELECT MAX(TRY_CAST(w2.TicketNo AS INT)) FROM dbo.WeighbridgeRecords w2
+                      WHERE w2.CreatedAt >= DATEADD(DAY, -3, GETUTCDATE())) AS LatestTicket
+              FROM dbo.WeighbridgeRecords wr
+              JOIN dbo.DeliveryEntries de ON de.EntryId = wr.EntryId
+              JOIN dbo.Suppliers s ON s.SupplierId = de.SupplierId
               WHERE LTRIM(RTRIM(wr.TicketNo)) = @ticketNo AND wr.EntryId <> @id
                 AND ISNULL(de.ConsignmentNo, '') <> @consignment
                 AND wr.CreatedAt >= DATEADD(DAY, -@days, GETUTCDATE())
               ORDER BY wr.CreatedAt DESC`)).recordset[0];
     if (dup) {
+      // Usually a mistyped number, or the supplier's slip from an earlier
+      // delivery (same supplier/truck coming back) — say which delivery has it.
       const on = new Date(dup.CreatedAt).toISOString().slice(0, 10);
-      return res.status(409).json({ error: `Ticket ${ticketNo} was already recorded on ${dup.EntryNo} (a different truck) on ${on} — check the ticket number` });
+      const who = [dup.SupplierName, dup.VehicleRegNo].filter(Boolean).join(', ');
+      const recent = dup.LatestTicket ? ` Recent tickets are around ${dup.LatestTicket}.` : '';
+      return res.status(409).json({
+        error: `Ticket ${ticketNo} is already used by an earlier delivery: ${dup.EntryNo}${who ? ` (${who})` : ''}, weighed ${on}.`
+          + `${recent} Check the ticket number on this truck's slip.`,
+      });
     }
 
     let links = { lineByItem: new Map(), problems: [] };
