@@ -226,10 +226,7 @@ app.use('/repair-link', rfqPublicLimiter, repairPublicRoutes);
 
 // ── Serve React frontend in production ──
 const publicDir = path.join(__dirname, '..', 'public');
-app.use(express.static(publicDir, { maxAge: '7d', etag: true }));
-app.get('*', (_req, res) => {
-  res.sendFile(path.join(publicDir, 'index.html'));
-});
+require('./spa-static').mountSpa(app, publicDir); // no-cache index.html; old-build JS reloads the page
 
 // ── Error handler ──
 app.use(errorHandler);
