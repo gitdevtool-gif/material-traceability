@@ -32,6 +32,7 @@ const blankRow = () => ({
   supplierOption: null,
   preferredBrand: '',
   preferredQuality: '',
+  forMatCenter: '',
 });
 
 // Transport fuel line (2026-10-19): litres may be 0 (not known yet), unit price required.
@@ -58,6 +59,9 @@ export default function CreateRequisitionPage() {
   // Transport only (2026-10-19): orders are raised per vehicle (Busy cost
   // centre), and fuel orders go straight to Procurement.
   const [isTransport, setIsTransport] = useState(false);
+  // Workshop only (2026-12-01): each item names the section it is for.
+  const [isWorkshop, setIsWorkshop]   = useState(false);
+  const [forMatCenters, setForMatCenters] = useState([]);
   const [fuelItems, setFuelItems]     = useState([]);
   const [vehicles, setVehicles]       = useState([]);
   const [vehicle, setVehicle]         = useState('');
@@ -84,6 +88,8 @@ export default function CreateRequisitionPage() {
       })));
       setRows([blankRow()]);
       setIsTransport(!!res.data.isTransport);
+      setIsWorkshop(!!res.data.isWorkshop);
+      setForMatCenters(res.data.forMatCenters || []);
       setFuelItems(res.data.fuelItems || []);
       setFuelRows([blankFuelRow()]);
       setVehicle('');
@@ -212,6 +218,10 @@ export default function CreateRequisitionPage() {
       setError(`Every item needs a unit of measure (${unitOptions.join(', ')})`);
       return;
     }
+    if (isWorkshop && validRows.some((r) => !r.forMatCenter)) {
+      setError('Choose the Mat Centre each item is for (F1, F2, CENTRAL STORES…)');
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -226,6 +236,7 @@ export default function CreateRequisitionPage() {
           preferredSupplierName: r.supplierOption && r.supplierOption.isNew ? r.supplierOption.label : undefined,
           preferredBrand: r.preferredBrand || undefined,
           preferredQuality: r.preferredQuality || undefined,
+          forMatCenter: isWorkshop ? r.forMatCenter : undefined,
         })),
       };
       const res = await api.post('/procurement/requisitions-create', payload);
@@ -397,6 +408,16 @@ export default function CreateRequisitionPage() {
                   isSearchable
                 />
               </div>
+              {isWorkshop && (
+                <div style={{ flex: '0 1 170px' }}>
+                  <label className="form-label" title="The section this item is for">For Mat Centre *</label>
+                  <select className="form-input" value={row.forMatCenter}
+                    onChange={(e) => updateRow(i, { forMatCenter: e.target.value })}>
+                    <option value="">— Select —</option>
+                    {forMatCenters.map((m) => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                </div>
+              )}
               <div style={{ flex: '0 1 110px' }}>
                 <label className="form-label">Qty *</label>
                 <input type="number" className="form-input" min="0" step="0.01"

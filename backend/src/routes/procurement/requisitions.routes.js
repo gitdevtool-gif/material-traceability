@@ -121,6 +121,10 @@ router.get('/', authenticate, authorize(...PROC_ROLES), async (req, res, next) =
           rel.ReleasedAt,
           (SELECT COUNT(*) FROM dbo.RequisitionItems ri
            WHERE ri.RequisitionId = r.RequisitionId) AS ItemCount,
+          -- Workshop orders: the sections the items are for (2026-12-01)
+          STUFF((SELECT DISTINCT ', ' + ri.ForMatCenter FROM dbo.RequisitionItems ri
+                 WHERE ri.RequisitionId = r.RequisitionId AND ri.ForMatCenter IS NOT NULL
+                 FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(400)'), 1, 2, '') AS ForMatCenters,
           -- Items not yet sent in ANY RFQ — the real "can this still be
           -- picked for a new RFQ" signal now that RFQ linkage lives on
           -- RequisitionItems, not here. r.RFQId only shows the most
@@ -280,7 +284,7 @@ router.get('/:id', authenticate, authorize(...PROC_ROLES), async (req, res, next
           ri.RFQId, rfq.RFQNumber,
           ri.PreferredSupplierId,
           COALESCE(ps.SupplierName, ri.PreferredSupplierName) AS PreferredSupplierName,
-          ri.PreferredBrand, ri.PreferredQuality,
+          ri.PreferredBrand, ri.PreferredQuality, ri.ForMatCenter,
           ri.DirectOrderedAt, ri.DirectPurOrdNos
         FROM dbo.RequisitionItems ri
         LEFT JOIN dbo.RFQs rfq ON rfq.RFQId = ri.RFQId

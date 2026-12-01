@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { ForMatCenterNote } from '../components/ForMatCenter';
 import api from '../services/api';
 import StockPicture from '../components/StockPicture';
 
@@ -271,7 +272,7 @@ export default function CentralStoresApprovalPage() {
                         const isRejected = d.decision === 'Rejected';
                         return (
                           <tr key={i.RequisitionItemId} style={isRejected ? { background: '#fef2f2' } : undefined}>
-                            <td>{i.ItemName}{i.Category && <div style={{ fontSize: 11, color: '#9ca3af' }}>{i.Category}</div>}</td>
+                            <td>{i.ItemName}<ForMatCenterNote item={i} />{i.Category && <div style={{ fontSize: 11, color: '#9ca3af' }}>{i.Category}</div>}</td>
                             <td>{i.Qty}</td>
                             <td style={{ fontSize: 12 }}>{i.PreferredSupplierName || <span className="text-muted">—</span>}</td>
                             <td style={{ fontSize: 12 }}>

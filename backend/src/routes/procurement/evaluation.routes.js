@@ -580,7 +580,7 @@ router.get('/by-rfq/:rfqId', authenticate, authorize('Admin', 'Procurement', 'Di
       SELECT li.QuotationLineItemId, li.QuotationId, li.RequisitionItemId,
              li.UnitPrice, li.Qty, li.LineTotal, li.Brand, li.QualityDescription,
              li.PhotoUrl, li.IsVatInclusive, li.AlternateUnitPrices, li.IsNotAvailable,
-             ri.ItemName, ri.ItemCode, ri.Qty AS RequiredQty, ri.Category
+             ri.ItemName, ri.ItemCode, ri.Qty AS RequiredQty, ri.Category, ri.ForMatCenter
       FROM dbo.QuotationLineItems li
       JOIN dbo.RequisitionItems ri ON ri.RequisitionItemId = li.RequisitionItemId
       JOIN dbo.Quotations q ON q.QuotationId = li.QuotationId
@@ -649,7 +649,7 @@ router.get('/by-rfq/:rfqId', authenticate, authorize('Admin', 'Procurement', 'Di
     // though in practice they'd never have an RFQId set in the first
     // place (rfq.routes.js never links them).
     const allItemsResult = await pool.request().input('id', sql.Int, rfqId).query(`
-      SELECT ri.RequisitionItemId, ri.ItemName, ri.ItemCode, ri.Qty AS RequiredQty, ri.Category,
+      SELECT ri.RequisitionItemId, ri.ItemName, ri.ItemCode, ri.Qty AS RequiredQty, ri.Category, ri.ForMatCenter,
              ri.PreferredSupplierId, COALESCE(ps.SupplierName, ri.PreferredSupplierName) AS PreferredSupplierName
       FROM dbo.RequisitionItems ri
       LEFT JOIN dbo.RequisitionItemApprovals ia ON ia.RequisitionItemId = ri.RequisitionItemId

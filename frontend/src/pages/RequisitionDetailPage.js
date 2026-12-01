@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import StockPicture from '../components/StockPicture';
 import { PreferredSupplierCell, PreferredBadge } from '../components/PreferredSupplier';
+import { ForMatCenterCell, ForMatCenterNote, anyForMatCenter } from '../components/ForMatCenter';
 import { useAuth } from '../context/AuthContext';
 
 const STATUS_COLOR = {
@@ -400,6 +401,7 @@ export default function RequisitionDetailPage() {
             <tr>
               {rfqOpen && <th style={{ width: 32 }}></th>}
               <th>Item Name</th>
+              {anyForMatCenter(req.items) && <th title="The section the item is for">For Mat Centre</th>}
               <th>Qty</th>
               <th>Category</th>
               <th title="The supplier the person who raised the order asked for">Preferred Supplier</th>
@@ -436,6 +438,7 @@ export default function RequisitionDetailPage() {
                       item.ItemName
                     )}
                   </td>
+                  {anyForMatCenter(req.items) && <td><ForMatCenterCell item={item} /></td>}
                   <td>
                     {isEditing ? (
                       <input type="number" min="0.01" step="0.01" className="form-input"
@@ -663,7 +666,7 @@ export default function RequisitionDetailPage() {
                           value={editNameValue}
                           onChange={(e) => setEditNameValue(e.target.value)} />
                       ) : (
-                        item.ItemName
+                        <>{item.ItemName}<ForMatCenterNote item={item} /></>
                       )}
                     </td>
                     <td>

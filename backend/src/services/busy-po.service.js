@@ -447,6 +447,7 @@ async function buildFuelPurchaseOrder(pool, erpPool, { requisitionId, supplierId
  */
 async function buildDirectPurchaseOrder(pool, erpPool, {
   requisitionNo, lines: wanted, store: storeName, supplierId, taxType, seriesName, date = new Date(),
+  narrationText = null, // what follows the [MTS ...] tag; default "<items> direct supply" (repair LPOs pass their own)
 }) {
   const problems = [];
   let supplierName = null;
@@ -502,7 +503,7 @@ async function buildDirectPurchaseOrder(pool, erpPool, {
   const total = Math.round(grossTotal);
   const roundOff = round2(total - grossTotal);
   const what = lines.map((l) => `${String(l.itemName).replace(/\s+IN\s+TONNES$/i, '')} ${l.qty}${l.unitName ? ` ${l.unitName}` : ''}`).join(' + ');
-  const narration = `${narrationTag(requisitionNo)} ${what} direct supply`
+  const narration = `${narrationTag(requisitionNo)} ${narrationText || `${what} direct supply`}`
     .replace(/\s+/g, ' ').trim().slice(0, NARRATION_MAX);
 
   const po = {

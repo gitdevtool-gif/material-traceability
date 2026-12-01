@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import api from '../services/api';
 import StockPicture from '../components/StockPicture';
 import { PreferredSupplierNote } from '../components/PreferredSupplier';
+import { ForMatCenterNote } from '../components/ForMatCenter';
 import { planStock } from '../services/stockPlanning';
 import { useAuth } from '../context/AuthContext';
 
@@ -736,7 +737,7 @@ export function RequisitionApprovalTab({ user, approverLabel = 'Ops Manager', ga
                         const isRejected = d.decision === 'Rejected';
                         return (
                           <tr key={i.RequisitionItemId} style={isRejected ? { background: '#fef2f2' } : undefined}>
-                            <td>{i.ItemName}<PreferredSupplierNote item={i} /></td>
+                            <td>{i.ItemName}<ForMatCenterNote item={i} /><PreferredSupplierNote item={i} /></td>
                             <td>{i.Qty}</td>
                             <td>{i.LiveStock != null ? i.LiveStock : <span className="text-muted">no stock data</span>}</td>
                             <td>{i.ReorderLevel != null ? i.ReorderLevel : '—'}</td>

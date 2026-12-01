@@ -19,6 +19,8 @@ const NAV_ITEMS = [
   { path: '/qa',          label: 'QA Inspection',         icon: '🔬', roles: ['QAInspector', 'QAManager', 'FactoryQA', 'Admin'] },
   { path: '/ops-approval',label: 'Ops Approval',          icon: '✅', roles: ['OpsManager', 'Supervisor', 'Director', 'Admin'] },
   { path: '/workshop-approval', label: 'Workshop Approval', icon: '🛠️', roles: ['WorkshopHOD', 'Director', 'Admin'] },
+  // Items sent out for repair (2026-12-01) — also Workshop staff (assigned to the Workshop Mat Centre)
+  { path: '/workshop/repairs', label: 'Workshop Repairs', icon: '🔧', roles: ['WorkshopHOD', 'Director', 'Procurement', 'Admin', 'Auditor'], matCenter: 'Workshop' },
   { path: '/grn-approvals', label: 'GRN Approval',        icon: '🖊️', roles: ['Director', 'Admin', 'GrnReviewer', 'StoreReceiving', 'FactoryReceiving', 'FactoryQA', 'Supervisor', 'Accounts', 'Auditor'] },
   { path: '/accounts/payments', label: 'GRN Payments',    icon: '💳', roles: ['Accounts', 'Director', 'Admin', 'Auditor'] },
   { path: '/requisition-approval-status', label: 'Requisition Status', icon: '🔎', roles: ['FactoryReceiving', 'FactoryQA', 'StoreReceiving', 'OpsManager', 'WorkshopHOD', 'Director', 'Admin'] },
@@ -65,8 +67,9 @@ const NAV_ITEMS = [
 
 // System Viewer (read-only) sees every link except `noViewer` ones —
 // mirrors ProtectedRoute in App.js.
-const canSee = (item, role) => {
+const canSee = (item, role, user) => {
   if (!item.roles) return true;
+  if (item.matCenter && String(user?.assignedMatCenter || '').trim().toLowerCase() === item.matCenter.toLowerCase()) return true;
   if (role === 'Viewer') return !item.noViewer;
   // GRN Reviewer: read-only on every page like a Viewer, plus GRN Approval (2026-11-23)
   if (role === 'GrnReviewer') return item.roles.includes(role) || !item.noViewer;
@@ -77,7 +80,7 @@ export default function Layout() {
   const { user, logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const visibleNav = NAV_ITEMS.filter((item) => canSee(item, user.role));
+  const visibleNav = NAV_ITEMS.filter((item) => canSee(item, user.role, user));
   const isViewer = user.role === 'Viewer';
 
   const closeSidebar = () => setSidebarOpen(false);

@@ -1148,4 +1148,181 @@ router.post('/direct-link', authenticate, authorize(...MARK_ROLES), async (req, 
   } catch (err) { next(err); }
 });
 
+// ── Workshop repair LPOs (2026-12-01) ────────────────────────────────────────
+// A repair quotation the Director approved (services/workshop-repair.service.js)
+// becomes one Busy PO the way buyers key repairs by hand: the service item
+// "Repair and Maintenance", qty 1 at the quoted cost, the job's store, and
+// "[MTS REP-…] Repair of <item>" as the narration. Same safeguards as /fuel-push.
+//   GET  /repair-preview?jobId=&supplierId=&taxType=   nothing saved
+//   POST /repair-push   { jobId, supplierId, taxType }
+//   POST /repair-link   { jobId, ordno }                a PO keyed in Busy by hand
+const repairs = require('../../services/workshop-repair.service');
+
+const repairNarration = (job) => `Repair of ${job.ItemName}${job.SerialNo ? ` (${job.SerialNo})` : ''}${Number(job.Qty) > 1 ? ` x${Number(job.Qty)}` : ''}`;
+
+function parseRepairParams(src) {
+  return {
+    jobId: parseInt(src.jobId, 10) || null,
+    supplierId: parseInt(src.supplierId, 10) || null,
+    taxType: src.taxType ? String(src.taxType) : null,
+  };
+}
+
+function repairJobProblem(job) {
+  if (!job) return 'Repair job not found';
+  if (job.BusyPurOrdNo) return `${job.JobNo} already has LPO ${job.BusyPurOrdNo}.`;
+  if (job.Status !== repairs.S.ApprovedForLpo) return `${job.JobNo} is not approved by a Director yet (${repairs.STATUS_LABELS[job.Status] || job.Status}).`;
+  return null;
+}
+
+async function buildRepairPo(pool, erpPool, job, { supplierId, taxType }) {
+  const po = await buildDirectPurchaseOrder(pool, erpPool, {
+    requisitionNo: job.JobNo, store: job.BusyStore, supplierId, taxType,
+    lines: [{ itemName: repairs.REPAIR_PO_ITEM, qty: 1, price: Number(job.QuoteAmount) }],
+    seriesName: config.busyCom.poSeriesName, narrationText: repairNarration(job),
+  });
+  if (!supplierId) po.problems = ['Choose the Busy supplier the LPO goes to.', ...po.problems.filter((p) => !/^Supplier not found/.test(p))];
+  const expectedTax = repairs.TAX_TYPE_FOR_VAT[job.QuoteVat];
+  po.taxDiffersFromQuote = !!(taxType && expectedTax && taxType !== expectedTax);
+  return po;
+}
+
+/** Where the LPO normally goes: the repairer if it is a Busy supplier, else Busy's sundry cash vendor. */
+async function defaultRepairSupplier(pool, job) {
+  if (job.RepairerSupplierId && busyCodeOf({ SupplierCode: job.RepairerSupplierCode })) return job.RepairerSupplierId;
+  const r = await pool.request().query(`SELECT TOP 1 SupplierId FROM dbo.Suppliers
+    WHERE IsActive = 1 AND SupplierName LIKE 'CASH ACCOUNT SUNDRY VENDOR%' ORDER BY SupplierId`);
+  return r.recordset[0]?.SupplierId || null;
+}
+
+router.get('/repair-preview', authenticate, authorize(...MARK_ROLES), async (req, res, next) => {
+  try {
+    const params = parseRepairParams(req.query);
+    if (!params.jobId) return res.status(400).json({ error: 'jobId is required' });
+    if (!config.busyCom.enabled) return res.json({ enabled: false, problems: ['Raising POs in Busy from this system is not switched on yet.'] });
+    const pool = await getPool();
+    const erpPool = await getErpPool();
+    const job = await repairs.loadJob(pool, params.jobId);
+    if (!job) return res.status(404).json({ error: 'Repair job not found' });
+    const defaultSupplierId = await defaultRepairSupplier(pool, job);
+    const supplierId = params.supplierId || defaultSupplierId;
+    const taxType = params.taxType || repairs.TAX_TYPE_FOR_VAT[job.QuoteVat] || null;
+    const po = await buildRepairPo(pool, erpPool, job, { supplierId, taxType });
+    const jobProblem = repairJobProblem(job);
+    if (jobProblem) po.problems.unshift(jobProblem);
+    delete po.xml;
+    const busyUser = await getRaisingBusyUser(pool, erpPool, req.user.userId);
+    if (!busyUser) po.problems.push(BUSY_LINK_PROBLEM);
+    res.json({ enabled: true, ...po, supplierId, taxType, defaultSupplierId, taxTypes: TAX_TYPES, busyUser, needsBusyLink: !busyUser });
+  } catch (err) { next(err); }
+});
+
+router.post('/repair-push', authenticate, authorize(...MARK_ROLES), async (req, res, next) => {
+  const params = parseRepairParams(req.body);
+  const lockKey = `repair:${params.jobId}`;
+  let locked = false;
+  try {
+    if (!params.jobId || !params.supplierId || !params.taxType) return res.status(400).json({ error: 'jobId, supplierId and taxType are required' });
+    if (!config.busyCom.enabled) return res.status(503).json({ error: 'Raising POs in Busy from this system is not switched on yet.' });
+    if (pushesInFlight.has(lockKey)) return res.status(409).json({ error: 'This LPO is already being raised in Busy — wait a moment.' });
+    pushesInFlight.add(lockKey);
+    locked = true;
+
+    const pool = await getPool();
+    const erpPool = await getErpPool();
+    const job = await repairs.loadJob(pool, params.jobId);
+    const jobProblem = repairJobProblem(job);
+    if (jobProblem) return res.status(job ? 409 : 404).json({ error: jobProblem });
+
+    const busyUser = await getRaisingBusyUser(pool, erpPool, req.user.userId);
+    if (!busyUser) return res.status(403).json({ error: BUSY_LINK_PROBLEM, needsBusyLink: true });
+
+    const po = await buildRepairPo(pool, erpPool, job, params);
+    if (po.problems.length > 0) return res.status(422).json({ error: po.problems[0], problems: po.problems });
+
+    const existing = await findExistingPushedPo(erpPool, { rfqNumber: job.JobNo, partyCode: po.party.Code });
+    const reused = !!existing;
+    let saved = existing;
+    if (!saved) {
+      const r = await busyBridge.addVoucher(PO_VCHTYPE, po.xml);
+      if (!r.ok) {
+        logger.warn(`[BusyPush] Busy rejected repair PO for ${job.JobNo} / ${po.supplierName}: ${r.error}`);
+        return res.status(502).json({ error: `Busy did not save the PO: ${r.error}` });
+      }
+      saved = { vchNo: r.vchNo, vchCode: r.vchCode, untouched: true };
+      logger.info(`[BusyPush] Busy saved ${saved.vchNo} (VchCode ${saved.vchCode}) for repair ${job.JobNo} / ${po.supplierName}`);
+    }
+    const { approvalWarning, userWarning } = await finishPushedPo(erpPool, { ...saved, busyUser, fresh: saved.untouched });
+
+    const [lpo] = await fetchBusyLpos(erpPool, { vchNos: [saved.vchNo], limit: 1 });
+    if (!lpo) return res.status(502).json({ error: `Busy reported saving ${saved.vchNo} but it can't be read back. Check Busy before raising it again.` });
+    let totalWarning = null;
+    if (!reused && Math.abs(lpo.grandTotal - po.total) > 0.5) {
+      totalWarning = `Busy's total for ${lpo.ordno} is ${lpo.grandTotal}, expected ${po.total}. Check the PO in Busy before approving.`;
+      logger.warn(`[BusyPush] ${totalWarning}`);
+    }
+
+    const ok = await repairs.transition(pool, job, {
+      from: [repairs.S.ApprovedForLpo], to: repairs.S.InRepair, action: reused ? 'LpoLinked' : 'LpoRaised', userId: req.user.userId,
+      remarks: `${lpo.ordno} — ${po.supplierName}, ${po.taxType}, total ${lpo.grandTotal}`,
+      set: {
+        LpoSupplierId: [sql.Int, params.supplierId], BusyPurOrdNo: [sql.VarChar(50), lpo.ordno], BusyVchCode: [sql.Int, lpo.vchCode],
+        LpoTotal: [sql.Decimal(14, 2), lpo.grandTotal], LpoBy: [sql.Int, req.user.userId], LpoAt: [sql.DateTime2, new Date()],
+      },
+    });
+    if (!ok) return res.status(500).json({ error: `PO ${lpo.ordno} was saved in Busy but the repair job had moved on — link it on the job.`, lpo });
+
+    await writeAuditLog({
+      entityType: 'RepairJob', entityId: job.RepairJobId, action: reused ? 'LinkPushedToBusy' : 'RaisedInBusy', userId: req.user.userId,
+      newValues: { ...params, jobNo: job.JobNo, busyOrdNo: lpo.ordno, expectedTotal: po.total, busyGrandTotal: lpo.grandTotal },
+      ipAddress: req.ip, userAgent: req.get('User-Agent'),
+    });
+    repairs.notifyCreator(pool, job, `Repair job ${job.JobNo} — LPO ${lpo.ordno} raised`, `LPO ${lpo.ordno} has been raised in Busy for this repair. Record the item's return when it comes back.`);
+    res.status(201).json({ lpo, expectedTotal: po.total, reused, approvalWarning, totalWarning, userWarning });
+  } catch (err) {
+    next(err);
+  } finally {
+    if (locked) pushesInFlight.delete(lockKey);
+  }
+});
+
+router.post('/repair-link', authenticate, authorize(...MARK_ROLES), async (req, res, next) => {
+  try {
+    const jobId = parseInt(req.body.jobId, 10) || null;
+    const raw = String(req.body.ordno || '').trim();
+    if (!jobId || !raw) return res.status(400).json({ error: 'jobId and the Busy PO number are required' });
+    const pool = await getPool();
+    const erpPool = await getErpPool();
+    const job = await repairs.loadJob(pool, jobId);
+    const jobProblem = repairJobProblem(job);
+    if (jobProblem) return res.status(job ? 409 : 404).json({ error: jobProblem });
+
+    const found = /^\d+$/.test(raw)
+      ? await fetchBusyLpos(erpPool, { autoVchNo: parseInt(raw, 10), limit: 5 })
+      : await fetchBusyLpos(erpPool, { vchNos: [raw], limit: 5 });
+    if (found.length === 0) return res.status(404).json({ error: `Busy has no purchase order ${raw}` });
+    if (found.length > 1) return res.status(409).json({ error: `More than one Busy PO matches ${raw} — enter the full number (e.g. Pur-3478---2026-27)` });
+    const lpo = found[0];
+    const other = (await pool.request().input('o', sql.VarChar(50), lpo.ordno).input('id', sql.Int, jobId)
+      .query('SELECT JobNo FROM dbo.RepairJobs WHERE BusyPurOrdNo = @o AND RepairJobId <> @id')).recordset[0];
+    if (other) return res.status(409).json({ error: `${lpo.ordno} is already linked to repair job ${other.JobNo}` });
+    const supplier = (await pool.request().input('c', sql.VarChar(50), String(lpo.supplierCode))
+      .query('SELECT TOP 1 SupplierId FROM dbo.Suppliers WHERE LTRIM(RTRIM(SupplierCode)) = @c ORDER BY IsActive DESC')).recordset[0];
+
+    const ok = await repairs.transition(pool, job, {
+      from: [repairs.S.ApprovedForLpo], to: repairs.S.InRepair, action: 'LpoLinked', userId: req.user.userId,
+      remarks: `${lpo.ordno} keyed in Busy — ${lpo.supplier}, total ${lpo.grandTotal}`,
+      set: {
+        LpoSupplierId: [sql.Int, supplier?.SupplierId || null], BusyPurOrdNo: [sql.VarChar(50), lpo.ordno], BusyVchCode: [sql.Int, lpo.vchCode],
+        LpoTotal: [sql.Decimal(14, 2), lpo.grandTotal], LpoBy: [sql.Int, req.user.userId], LpoAt: [sql.DateTime2, new Date()],
+      },
+    });
+    if (!ok) return res.status(409).json({ error: `${job.JobNo} has moved on — reload it` });
+    await writeAuditLog({ entityType: 'RepairJob', entityId: jobId, action: 'LinkBusyLpo', userId: req.user.userId,
+      newValues: { jobNo: job.JobNo, busyOrdNo: lpo.ordno }, ipAddress: req.ip, userAgent: req.get('User-Agent') });
+    repairs.notifyCreator(pool, job, `Repair job ${job.JobNo} — LPO ${lpo.ordno} raised`, `LPO ${lpo.ordno} has been raised in Busy for this repair. Record the item's return when it comes back.`);
+    res.json({ lpo });
+  } catch (err) { next(err); }
+});
+
 module.exports = router;

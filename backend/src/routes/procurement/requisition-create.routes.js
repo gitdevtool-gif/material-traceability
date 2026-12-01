@@ -33,6 +33,7 @@ const { authenticate, authorize } = require('../../middleware/auth');
 const { getItemOptions, getMatCenterOptions, normalizeBusyMatCenter, resolveCategoryForItemNames, resolveItemCodeLookup } = require('../../services/requisition-item-catalog.service');
 const { matCenterRequiresOpsApproval } = require('../../services/procurement-sync.service');
 const { FUEL_ITEMS, isTransport, fuelItemName, listVehicles, resolveVehicle } = require('../../services/fuel-order.service');
+const { isWorkshopMatCenter } = require('../../services/requisition-gate');
 
 const router = express.Router();
 // FactoryQA (2026-10-26) raises orders like a FactoryReceiving clerk — locked to their own AssignedMatCenter.
@@ -142,9 +143,13 @@ router.get('/item-options', authenticate, authorize(...CREATE_ROLES), async (req
     const items = await getItemOptions();
     // Transport also picks a vehicle and can raise fuel orders (2026-10-19).
     const transport = isTransport(matCenter);
+    // Workshop (2026-12-01): each item names the section it is for (F1, CENTRAL STORES, Admin…).
+    const workshop = isWorkshopMatCenter(matCenter);
     res.json({
       matCenter,
       items,
+      isWorkshop: workshop,
+      forMatCenters: workshop ? await getMatCenterOptions() : [],
       isTransport: transport,
       fuelItems: transport ? Object.entries(FUEL_ITEMS).map(([itemName, label]) => ({ itemName, label })) : [],
     });
@@ -219,6 +224,20 @@ router.post('/', authenticate, authorize(...CREATE_ROLES), async (req, res, next
       return res.status(400).json({ error: 'Choose the vehicle the fuel is for.' });
     }
     const orderMatCenter = vehicle ? vehicle.store : matCenter;
+
+    // Workshop (2026-12-01): every item says which section it is for, in Busy's spelling.
+    if (isWorkshopMatCenter(matCenter)) {
+      const forOptions = await getMatCenterOptions();
+      const byUpper = new Map(forOptions.map((o) => [String(o).trim().toUpperCase(), o]));
+      for (const it of items) {
+        const wanted = String(it.forMatCenter || '').trim().toUpperCase();
+        if (!wanted) return res.status(400).json({ error: `Item "${it.itemName}": choose the Mat Centre it is for (F1, F2, CENTRAL STORES…)` });
+        if (!byUpper.has(wanted)) return res.status(400).json({ error: `Item "${it.itemName}": "${it.forMatCenter}" is not a Mat Centre in Busy` });
+        it.forMatCenter = byUpper.get(wanted);
+      }
+    } else {
+      for (const it of items) it.forMatCenter = null;
+    }
 
     const units = await getRequisitionUnits();
     for (const it of items) {
@@ -361,11 +380,12 @@ router.post('/', authenticate, authorize(...CREATE_ROLES), async (req, res, next
           .input('PreferredBrand', sql.NVarChar(150), it.preferredBrand ? String(it.preferredBrand).trim() : null)
           .input('PreferredQuality', sql.NVarChar(500), it.preferredQuality ? String(it.preferredQuality).trim() : null)
           .input('UnitPrice', sql.Decimal(14, 4), isFuelOrder ? parseFloat(it.unitPrice) : null)
+          .input('ForMatCenter', sql.NVarChar(60), it.forMatCenter || null)
           .query(`
             INSERT INTO dbo.RequisitionItems
-              (RequisitionId, ItemName, ItemCode, Qty, Unit, Category, PreferredSupplierId, PreferredSupplierName, PreferredBrand, PreferredQuality, UnitPrice)
+              (RequisitionId, ItemName, ItemCode, Qty, Unit, Category, PreferredSupplierId, PreferredSupplierName, PreferredBrand, PreferredQuality, UnitPrice, ForMatCenter)
             VALUES
-              (@RequisitionId, @ItemName, @ItemCode, @Qty, @Unit, @Category, @PreferredSupplierId, @PreferredSupplierName, @PreferredBrand, @PreferredQuality, @UnitPrice)
+              (@RequisitionId, @ItemName, @ItemCode, @Qty, @Unit, @Category, @PreferredSupplierId, @PreferredSupplierName, @PreferredBrand, @PreferredQuality, @UnitPrice, @ForMatCenter)
           `);
       }
 

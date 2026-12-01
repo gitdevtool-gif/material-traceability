@@ -33,6 +33,9 @@ const busyGrnRoutes = require('./routes/busy-grn.routes');
 const settingsRoutes = require('./routes/settings.routes');
 // GRN Director approval before payment + Accounts view (2026-11-11).
 const grnApprovalRoutes = require('./routes/grn-approval.routes');
+// Workshop items sent out for repair: HOD -> repairer quote -> Director -> LPO (2026-12-01).
+const workshopRepairsRoutes = require('./routes/workshop-repairs.routes');
+const repairPublicRoutes = require('./routes/repair-public.routes');
 const { startGrnApprovalJob, stopGrnApprovalJob } = require('./services/grn-approval.service');
 
 // Procurement module
@@ -165,6 +168,7 @@ app.use('/api/stock', stockRoutes);
 app.use('/api/trace', traceRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/grn-approvals', grnApprovalRoutes);
+app.use('/api/workshop-repairs', workshopRepairsRoutes);
 
 // ── Procurement API routes ──
 app.use('/api/procurement/item-categories',  procItemCategoryRoutes);
@@ -217,6 +221,8 @@ const rfqPublicLimiter = rateLimit({
   message: { error: 'Too many requests, please try again later' },
 });
 app.use('/rfq', rfqPublicLimiter, rfqPublicRoutes);
+// The repairer's link (no login) — same strict limit as the RFQ link.
+app.use('/repair-link', rfqPublicLimiter, repairPublicRoutes);
 
 // ── Serve React frontend in production ──
 const publicDir = path.join(__dirname, '..', 'public');

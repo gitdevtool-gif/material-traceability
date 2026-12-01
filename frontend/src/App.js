@@ -23,6 +23,8 @@ const ERPLookupPage = lazy(() => import('./pages/ERPLookupPage'));
 const UserManagementPage = lazy(() => import('./pages/UserManagementPage'));
 const OpsManagerApprovalPage  = lazy(() => import('./pages/OpsManagerApprovalPage'));
 const WorkshopApprovalPage    = lazy(() => import('./pages/WorkshopApprovalPage'));
+const WorkshopRepairsPage     = lazy(() => import('./pages/WorkshopRepairsPage'));
+const RepairQuotePage         = lazy(() => import('./pages/RepairQuotePage'));
 const RequisitionApprovalStatusPage = lazy(() => import('./pages/RequisitionApprovalStatusPage'));
 const CreateRequisitionPage   = lazy(() => import('./pages/CreateRequisitionPage'));
 const CentralStoresApprovalPage = lazy(() => import('./pages/CentralStoresApprovalPage'));
@@ -97,6 +99,8 @@ function AppRoutes() {
     <Routes>
       {/* Public supplier RFQ self-submit — no auth */}
       <Route path="/supplier-quote/:token" element={<Suspense fallback={<PageLoader />}><SupplierQuotePage /></Suspense>} />
+      {/* Public repairer link — confirm receipt + send the repair quotation, no auth */}
+      <Route path="/repair-quote/:token" element={<Suspense fallback={<PageLoader />}><RepairQuotePage /></Suspense>} />
 
       <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage />} />
       {/* Printable GRN — outside the app layout so it prints as a clean A4 page */}
@@ -166,6 +170,8 @@ function AppRoutes() {
             <Suspense fallback={<PageLoader />}><ReceivingPage /></Suspense>
           </ProtectedRoute>
         } />
+        {/* Access is decided server-side (Workshop staff are found by their Mat Centre) */}
+        <Route path="workshop/repairs" element={<Suspense fallback={<PageLoader />}><WorkshopRepairsPage /></Suspense>} />
         <Route path="grn" element={<Suspense fallback={<PageLoader />}><GRNListPage /></Suspense>} />
         <Route path="rejections" element={<Suspense fallback={<PageLoader />}><GoodsRejectionPage /></Suspense>} />
         <Route path="traceability" element={<Suspense fallback={<PageLoader />}><TraceabilityPage /></Suspense>} />

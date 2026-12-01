@@ -66,7 +66,7 @@ router.get('/:id', authenticate, authorize(...ROLES), async (req, res, next) => 
         ri.RequisitionItemId, ri.ItemName, ri.ItemCode, ri.Qty, ri.Unit, ri.Category,
         ri.PreferredSupplierId,
         COALESCE(ps.SupplierName, ri.PreferredSupplierName) AS PreferredSupplierName,
-        ri.PreferredBrand, ri.PreferredQuality
+        ri.PreferredBrand, ri.PreferredQuality, ri.ForMatCenter
       FROM dbo.RequisitionItems ri
       LEFT JOIN dbo.Suppliers ps ON ps.SupplierId = ri.PreferredSupplierId
       WHERE ri.RequisitionId = @id

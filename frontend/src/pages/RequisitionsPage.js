@@ -297,6 +297,7 @@ export default function RequisitionsPage() {
                 <td>{r.Warehouse || '—'}</td>
                 <td>
                   {r.MatCenter || '—'}
+                  {r.ForMatCenters && <div style={{ fontSize: 11, color: '#5b21b6', fontWeight: 600 }} title="The sections the items are for">for {r.ForMatCenters}</div>}
                   {r.OrderType === 'Fuel' && <span className="badge badge-orange" style={{ marginLeft: 6 }}>⛽ Fuel</span>}
                   {r.Vehicle && r.Vehicle !== r.MatCenter && <div style={{ fontSize: 11, color: '#6b7280' }}>Vehicle {r.Vehicle}</div>}
                   {r.DirectLineCount > 0 && (

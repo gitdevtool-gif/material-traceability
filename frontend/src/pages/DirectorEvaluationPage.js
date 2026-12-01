@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import StockPicture from '../components/StockPicture';
 import { PreferredSupplierNote } from '../components/PreferredSupplier';
+import { ForMatCenterNote } from '../components/ForMatCenter';
 import { useAuth } from '../context/AuthContext';
 import HeldItemsCleanup from '../components/HeldItemsCleanup';
 
@@ -207,6 +208,7 @@ export default function DirectorEvaluationPage() {
         ItemCode: item.ItemCode,
         RequiredQty: item.RequiredQty,
         Category: item.Category,
+        ForMatCenter: item.ForMatCenter,
         PreferredSupplierId: item.PreferredSupplierId,
         PreferredSupplierName: item.PreferredSupplierName,
       });
@@ -221,6 +223,7 @@ export default function DirectorEvaluationPage() {
             ItemName: li.ItemName,
             RequiredQty: li.RequiredQty,
             Category: li.Category,
+            ForMatCenter: li.ForMatCenter,
           });
         }
       }
@@ -760,7 +763,7 @@ export default function DirectorEvaluationPage() {
                         const isHeld = !locked && Object.prototype.hasOwnProperty.call(heldReasons, item.RequisitionItemId);
                         return (
                           <tr key={item.RequisitionItemId} style={isHeld ? { background: '#fffbeb' } : undefined}>
-                            <td>{item.ItemName}<PreferredSupplierNote item={item} /></td>
+                            <td>{item.ItemName}<ForMatCenterNote item={item} /><PreferredSupplierNote item={item} /></td>
                             <td style={{ textAlign: 'center' }}>{Number(item.RequiredQty).toLocaleString()}</td>
                             {isDirector && !isFullyResolved && (
                               <td style={{ minWidth: 150 }}>

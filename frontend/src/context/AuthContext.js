@@ -27,6 +27,18 @@ export function AuthProvider({ children }) {
   // Verify token on mount
   useEffect(() => {
     const token = localStorage.getItem('token');
+    if (token && user) {
+      // Already signed in: refresh the stored profile quietly (e.g. a Mat
+      // Centre added after this sign-in) — a failure here never signs out.
+      api.get('/auth/me')
+        .then((res) => {
+          if (res.data?.userId !== user.userId) return;
+          const merged = { ...user, ...res.data };
+          setUser(merged);
+          localStorage.setItem('user', JSON.stringify(merged));
+        })
+        .catch(() => {});
+    }
     if (token && !user) {
       setLoading(true);
       api.get('/auth/me')

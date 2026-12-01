@@ -379,7 +379,7 @@ router.get('/:id', authenticate, authorize(...STATUS_VIEW_ROLES), async (req, re
       .input('id', sql.Int, id)
       .query(`
         SELECT
-          ri.RequisitionItemId, ri.ItemName, ri.ItemCode, ri.Qty, ri.BusyPrice, ri.BusyAmt, ri.Category,
+          ri.RequisitionItemId, ri.ItemName, ri.ItemCode, ri.Qty, ri.BusyPrice, ri.BusyAmt, ri.Category, ri.ForMatCenter,
           rs.LiveStock, rs.ReorderLevel, rs.NeedsReorder, rs.RequiredQty, rs.SyncedAt AS StockSyncedAt,
           rs.AvgMonthlyConsumption, rs.LeadTimeDays, rs.MaxStockLevel, rs.UOM,
           ia.Decision AS ItemDecision, ia.ApprovedQty AS ItemApprovedQty, ia.RejectionReason AS ItemRejectionReason,
@@ -569,10 +569,11 @@ router.post('/:id/resubmit-rejected-items', authenticate, authorize(...RESUBMIT_
           .input('brand', sql.NVarChar(150), d.PreferredBrand || null)
           .input('quality', sql.NVarChar(500), d.PreferredQuality || null)
           .input('photo', sql.NVarChar(500), d.ReferencePhotoUrl || null)
+          .input('forMc', sql.NVarChar(60), d.ForMatCenter || null)
           .query(`
             INSERT INTO dbo.RequisitionItems (RequisitionId, ItemName, ItemCode, Qty, Unit, Category,
-                                              PreferredSupplierId, PreferredSupplierName, PreferredBrand, PreferredQuality, ReferencePhotoUrl)
-            VALUES (@rid, @name, @code, @qty, @unit, @cat, @supId, @supName, @brand, @quality, @photo)`);
+                                              PreferredSupplierId, PreferredSupplierName, PreferredBrand, PreferredQuality, ReferencePhotoUrl, ForMatCenter)
+            VALUES (@rid, @name, @code, @qty, @unit, @cat, @supId, @supName, @brand, @quality, @photo, @forMc)`);
         await new sql.Request(transaction).input('d', sql.Int, c.decisionId).input('rid', sql.Int, newId).query(c.source === 'ops'
           ? 'UPDATE dbo.RequisitionItemApprovals SET ResubmittedInRequisitionId = @rid WHERE RequisitionItemApprovalId = @d AND ResubmittedInRequisitionId IS NULL'
           : 'UPDATE dbo.CentralStoresItemDecisions SET ResubmittedInRequisitionId = @rid WHERE CentralStoresItemDecisionId = @d AND ResubmittedInRequisitionId IS NULL');

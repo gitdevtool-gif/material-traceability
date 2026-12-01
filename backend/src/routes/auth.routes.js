@@ -51,7 +51,7 @@ router.post('/login', async (req, res, next) => {
     const pool = await getPool();
     const result = await pool.request()
       .input('email', sql.VarChar(100), email)
-      .query('SELECT UserId, Username, Email, PasswordHash, FullName, Role, Department, IsActive FROM dbo.Users WHERE Email = @email');
+      .query('SELECT UserId, Username, Email, PasswordHash, FullName, Role, Department, AssignedMatCenter, IsActive FROM dbo.Users WHERE Email = @email');
 
     const user = result.recordset[0];
     if (!user || !user.IsActive) {
@@ -81,7 +81,7 @@ router.post('/login', async (req, res, next) => {
 
     res.json({
       token,
-      user: { userId: user.UserId, username: user.Username, fullName: user.FullName, role: user.Role, department: user.Department, email: user.Email },
+      user: { userId: user.UserId, username: user.Username, fullName: user.FullName, role: user.Role, department: user.Department, email: user.Email, assignedMatCenter: user.AssignedMatCenter || null },
     });
   } catch (err) {
     next(err);
@@ -94,13 +94,13 @@ router.get('/me', authenticate, async (req, res, next) => {
     const pool = await getPool();
     const result = await pool.request()
       .input('userId', sql.Int, req.user.userId)
-      .query('SELECT UserId, Username, FullName, Email, Role, Department FROM dbo.Users WHERE UserId = @userId');
+      .query('SELECT UserId, Username, FullName, Email, Role, Department, AssignedMatCenter FROM dbo.Users WHERE UserId = @userId');
 
     if (!result.recordset[0]) {
       return res.status(404).json({ error: 'User not found' });
     }
     const u = result.recordset[0];
-    res.json({ userId: u.UserId, username: u.Username, fullName: u.FullName, email: u.Email, role: u.Role, department: u.Department });
+    res.json({ userId: u.UserId, username: u.Username, fullName: u.FullName, email: u.Email, role: u.Role, department: u.Department, assignedMatCenter: u.AssignedMatCenter || null });
   } catch (err) {
     next(err);
   }
