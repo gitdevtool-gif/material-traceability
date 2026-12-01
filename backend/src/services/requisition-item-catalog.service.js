@@ -39,7 +39,26 @@
 const { getErpPool } = require('../erpDb');
 const { getPool, sql } = require('../db');
 
-async function getItemOptions() {
+// The item list query takes 2.5–4 s on the Busy server (GROUP BY over the
+// whole [All stocks] ledger) and ran on every Raise Order / Workshop Repairs
+// page load. One process serves the API, so a short in-memory cache does the
+// job; concurrent callers share one query (2026-12-01).
+function cached(ttlMs, load) {
+  let value; let at = 0; let pending = null;
+  return () => {
+    if (value !== undefined && Date.now() - at < ttlMs) return Promise.resolve(value);
+    if (!pending) {
+      pending = load()
+        .then((v) => { value = v; at = Date.now(); return v; })
+        .finally(() => { pending = null; });
+    }
+    return pending;
+  };
+}
+
+const getItemOptions = cached(5 * 60 * 1000, loadItemOptions);
+
+async function loadItemOptions() {
   const erpPool = await getErpPool();
   // Item NAME/CATALOG list is sourced entirely from [All stocks]
   // (2026-09-16, per explicit instruction to drop Itemwise_Stock as the
@@ -131,7 +150,9 @@ async function getItemOptions() {
 // The old Itemwise_Stock "factory" list missed stores with no stock rows and
 // let users be assigned names Busy doesn't have (e.g. "ENGINEERING", "F2"),
 // which then failed when the LPO was raised in Busy.
-async function getMatCenterOptions() {
+const getMatCenterOptions = cached(10 * 60 * 1000, loadMatCenterOptions);
+
+async function loadMatCenterOptions() {
   const erpPool = await getErpPool();
   const result = await erpPool.request().query(`
     SELECT LTRIM(RTRIM(Name)) AS Name FROM dbo.Master1

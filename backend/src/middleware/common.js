@@ -13,17 +13,17 @@ function requestId(req, res, next) {
 /**
  * Logs each request.
  */
+const SLOW_MS = 3000;
 function requestLogger(req, res, next) {
   const start = Date.now();
   res.on('finish', () => {
-    logger.info({
-      method: req.method,
-      url: req.originalUrl,
-      status: res.statusCode,
-      durationMs: Date.now() - start,
-      requestId: req.requestId,
-      user: req.user ? req.user.username : 'anonymous',
-    });
+    // A plain message: an object as the message printed "[object Object]",
+    // so no request timings were ever visible (2026-12-01).
+    const ms = Date.now() - start;
+    const user = req.user ? req.user.username : 'anonymous';
+    const line = `${req.method} ${req.originalUrl} ${res.statusCode} ${ms}ms ${user}`;
+    if (ms >= SLOW_MS) logger.warn(`SLOW ${line}`, { requestId: req.requestId });
+    else logger.info(line);
   });
   next();
 }

@@ -101,6 +101,9 @@ try {
     $b64 = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$token"))
     $gitAuth = @('-c', "http.extraheader=AUTHORIZATION: basic $b64")
   }
+  # A fetch that stalls on the server's flaky internet must fail, not hang:
+  # a hung run holds the mutex and blocks every later deploy (2026-12-01).
+  $gitAuth += @('-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=60')
 
   if (-not (Test-Path (Join-Path $SrcDir '.git'))) {
     Log "Cloning $RepoUrl into $SrcDir"

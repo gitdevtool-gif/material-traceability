@@ -28,6 +28,7 @@ const KG_UNITS = /^(kg|kgs|kilo|kilos|kilogram|kilograms)$/;
 const TON_UNITS = /^(ton|tons|tonne|tonnes|mt)$/;
 const unitKey = (u) => String(u || '').trim().toLowerCase().replace(/\./g, '');
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const dayOf = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : String(d ?? ''));
 
 function signatureOf(g) {
   const s = [round2(g.amount), ...g.lines.map((l) => `${l.itemCode}:${l.qty}:${l.price}:${round2(l.amount)}`)].join('|');
@@ -53,7 +54,8 @@ async function syncGrnApprovals(pool, erpPool, { maxAgeMs = 0 } = {}) {
   syncing = (async () => {
     const grns = await busy.getGrns(erpPool, { since: new Date(`${START_DATE}T00:00:00`) });
     const existing = new Map((await pool.request().input('d', sql.Date, START_DATE)
-      .query('SELECT GrnVchCode, Status, Signature, ApprovedSignature, Amount FROM dbo.GrnApprovals WHERE GrnDate >= @d'))
+      .query(`SELECT GrnVchCode, Status, Signature, ApprovedSignature, Amount, GrnNo, GrnDate, PartyCode, PartyName, EntryId
+              FROM dbo.GrnApprovals WHERE GrnDate >= @d`))
       .recordset.map((r) => [r.GrnVchCode, r]));
     const entryByVch = new Map();
     if (grns.length) {
@@ -81,6 +83,14 @@ async function syncGrnApprovals(pool, erpPool, { maxAgeMs = 0 } = {}) {
       }
       const wasChanged = row.Signature !== sig;
       const reopen = row.Status === 'Approved' && row.ApprovedSignature && row.ApprovedSignature !== sig;
+      // Most GRNs are unchanged on most runs: writing them all anyway was
+      // ~350k needless UPDATEs a day on the server's slow disk (2026-12-01).
+      const entryId = entryByVch.get(g.vchCode) ?? null;
+      if (!wasChanged && !reopen && row.Status !== 'Deleted'
+          && row.GrnNo === g.grnNo && dayOf(row.GrnDate) === dayOf(g.date)
+          && row.PartyCode === g.partyCode && row.PartyName === g.party
+          && round2(row.Amount) === round2(g.amount)
+          && (entryId === null || entryId === row.EntryId)) continue;
       await base.query(`UPDATE dbo.GrnApprovals SET GrnNo = @no, GrnDate = @d, PartyCode = @pc, PartyName = @pn, Amount = @amt,
                           Signature = @sig, EntryId = COALESCE(@e, EntryId), UpdatedAt = SYSUTCDATETIME()
                           ${reopen ? ", Status = 'Pending', ChangedAfterApproval = 1" : ''}
